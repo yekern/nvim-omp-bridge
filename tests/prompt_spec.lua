@@ -36,6 +36,7 @@ describe("prompt pipeline", function()
       target_pane = {},
       pane_scope = "session",
       send_mode = "append",
+      focus_after_send = false,
       notifications = { enabled = true, level = "info" },
     })
     state.pane = nil

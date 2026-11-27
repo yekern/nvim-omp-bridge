@@ -166,6 +166,103 @@ describe("zellij transport", function()
     assert.is_true(result.submit_ok)
   end)
 
+  it("focuses the target pane after an append", function()
+    setup_env("dev")
+    local calls = {}
+    zellij._exec = function(args, _, cb)
+      calls[#calls + 1] = args
+      cb({ ok = true, code = 0 })
+    end
+    local result
+    zellij.send({ pane_id = "terminal_1", text = "hello", submit = false, focus = true }, function(res)
+      result = res
+    end)
+    assert.equals(2, #calls)
+    assert.same({ "zellij", "--session", "dev", "action", "focus-pane-id", "terminal_1" }, calls[2])
+    assert.is_true(result.ok)
+    assert.is_true(result.focus_requested)
+    assert.is_true(result.focus_ok)
+  end)
+
+  it("focuses the target after submitting Enter", function()
+    setup_env("dev")
+    local calls = {}
+    zellij._exec = function(args, _, cb)
+      calls[#calls + 1] = args
+      cb({ ok = true, code = 0 })
+    end
+    local result
+    zellij.send({ pane_id = "terminal_1", text = "hello", submit = true, focus = true }, function(res)
+      result = res
+    end)
+    assert.equals(3, #calls)
+    assert.equals("send-keys", calls[2][5])
+    assert.equals("focus-pane-id", calls[3][5])
+    assert.is_true(result.ok)
+    assert.is_true(result.focus_ok)
+  end)
+
+  it("reports focus failure without failing a successful send", function()
+    setup_env("dev")
+    local call = 0
+    zellij._exec = function(_, _, cb)
+      call = call + 1
+      if call == 3 then
+        cb({ ok = false, code = 1, error = "focus exploded" })
+      else
+        cb({ ok = true, code = 0 })
+      end
+    end
+    local result
+    zellij.send({ pane_id = "terminal_1", text = "hello", submit = true, focus = true }, function(res)
+      result = res
+    end)
+    assert.is_true(result.ok)
+    assert.is_false(result.focus_ok)
+    assert.matches("focus exploded", result.focus_error)
+  end)
+
+  it("switches to the target tab before focusing", function()
+    setup_env("dev")
+    local calls = {}
+    zellij._exec = function(args, _, cb)
+      calls[#calls + 1] = args
+      cb({ ok = true, code = 0 })
+    end
+    local result
+    zellij.send({
+      pane_id = "terminal_1",
+      text = "hello",
+      submit = false,
+      focus = true,
+      focus_tab_id = 7,
+    }, function(res)
+      result = res
+    end)
+    assert.equals(3, #calls)
+    assert.equals("go-to-tab-by-id", calls[2][5])
+    assert.equals("7", calls[2][6])
+    assert.equals("focus-pane-id", calls[3][5])
+    assert.equals("terminal_1", calls[3][6])
+    assert.is_true(result.focus_ok)
+  end)
+
+  it("does not focus when paste failed", function()
+    setup_env("dev")
+    local calls = 0
+    zellij._exec = function(_, _, cb)
+      calls = calls + 1
+      cb({ ok = false, code = 1, error = "paste exploded" })
+    end
+    local result
+    zellij.send({ pane_id = "terminal_1", text = "hello", submit = true, focus = true }, function(res)
+      result = res
+    end)
+    assert.equals(1, calls)
+    assert.is_false(result.focus_requested)
+    assert.is_nil(result.focus_ok)
+  end)
+
   it("does not send Enter in append mode", function()
     setup_env("dev")
     local calls = {}

@@ -125,6 +125,9 @@ local function report_send(result, kind, target, submit)
     else
       notify.info(("已将「%s」粘贴到 → %s（未提交；未确认 OMP 已接收）"):format(label, target.id))
     end
+    if result.focus_requested and not result.focus_ok then
+      notify.warn("消息已发送，但切换 Zellij 焦点失败：" .. tostring(result.focus_error or "未知错误"))
+    end
     return
   end
 
@@ -152,7 +155,14 @@ function M._send(message, kind, target, submit)
     return
   end
   local bytes = #message
-  t.send({ pane_id = target.id, text = message, submit = submit == true }, function(result)
+  local focus = config.get().focus_after_send == true
+  t.send({
+    pane_id = target.id,
+    text = message,
+    submit = submit == true,
+    focus = focus,
+    focus_tab_id = target.tab_id,
+  }, function(result)
     result.bytes = bytes
     report_send(result, kind, target, submit)
   end)
@@ -452,6 +462,7 @@ function M.status()
     "Scope: " .. cfg.pane_scope,
     "Target: " .. target_name,
     "Mode: " .. cfg.send_mode,
+    "Focus: " .. (cfg.focus_after_send and "on" or "off"),
     "CLI: " .. tostring(type(t.cli_version) == "function" and t.cli_version() or "未知"),
     "Queue: " .. tostring(type(t.queue_depth) == "function" and t.queue_depth() or 0),
   }

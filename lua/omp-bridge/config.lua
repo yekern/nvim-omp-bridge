@@ -43,6 +43,10 @@ local function defaults()
     -- active Zellij tab. Explicit IDs/titles still work across tabs.
     pane_scope = "tab",
 
+    -- After a successful paste (and Enter), focus the target Zellij pane so
+    -- the OMP input/response is visible. Set false to keep Neovim focused.
+    focus_after_send = true,
+
     send_mode = "auto_submit",
 
     context = {
@@ -172,6 +176,11 @@ function M.validate(cfg)
   if not M.PANE_SCOPES[cfg.pane_scope] then
     warn("pane_scope 无效：%s（可选 tab / session）", tostring(cfg.pane_scope))
     cfg.pane_scope = def.pane_scope
+  end
+
+  if type(cfg.focus_after_send) ~= "boolean" then
+    warn("focus_after_send 必须是 boolean")
+    cfg.focus_after_send = def.focus_after_send
   end
 
   if type(cfg.zellij) ~= "table" then

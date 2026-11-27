@@ -93,7 +93,7 @@ lazy.nvim：
 | `:OmpSendDiagnostics [mode]` | 发送当前缓冲区的 `vim.diagnostic` 结果 |
 | `:OmpPrompt [context] [mode]` | 输入自定义指令；context 可为 `none`、`file`、`selection`、`file_selection` |
 | `:OmpSelectPane [pane_id\|all]` | 默认在当前 Tab 交互选择；`all` 查看整个 session；也可直接指定 Pane ID |
-| `:OmpStatus` | Transport / Session / Target / Mode / Queue / 最近发送与错误 |
+| `:OmpStatus` | Transport / Session / Scope / Target / Mode / Focus / Queue / 最近发送与错误 |
 | `:OmpHistory` | 查看可选的发送元数据历史（默认关闭） |
 | `:OmpPreview [kind]` | 重放上一条消息的预览；带 kind 时按指定类型重新生成 |
 | `:OmpDebug` | 输出环境变量与 Pane 列表诊断 |
@@ -124,6 +124,9 @@ require("omp-bridge").setup({
 
     -- 自动发现和无参数选择器的范围：tab（当前激活 Tab）| session
     pane_scope = "tab",
+
+    -- 发送成功后把 Zellij 焦点切到目标 Pane（跨 Tab 会先切 Tab）
+    focus_after_send = true,
 
     send_mode = "auto_submit", -- auto_submit | append | preview
 
@@ -234,6 +237,7 @@ pane_scope = "session"
 - 插件**不会清空** OMP 输入框，也不会在失败后自动重试。
 - 如果 OMP 输入框里已有内容，插件只会追加；`auto_submit`/preview 的 `<CR>` 会连同这些已有内容一起提交。需要更精细控制时用 `append`。
 - Zellij `paste` 使用 bracketed paste；多行、中文、反斜杠和制表符按原样进入 OMP。
+- 发送成功后默认把 Zellij 键盘焦点切到目标 Pane（`focus_after_send = true`）；目标在其他 Tab 时会先切 Tab。设为 `false` 可保持 Neovim 焦点。它不会移动系统鼠标指针。
 
 ## 消息格式
 
@@ -275,13 +279,13 @@ make test
 # ~/.local/share/nvim/lazy/plenary.nvim
 ```
 
-2026-11-27 实测结果（Neovim 0.12.6）：**62 passed / 0 failed / 0 errors**
+2026-11-27 实测结果（Neovim 0.12.6）：**67 passed / 0 failed / 0 errors**
 
 | 测试文件 | 覆盖点 | 通过 |
 |---|---|---|
 | `tests/context_spec.lua` | 文件/行/选区/上下文窗口/诊断、中文与缩进、空选区、无文件名、格式化边界（围栏、行号、路径开关） | 16 |
 | `tests/pane_spec.lua` | 显式/配置/标题/缓存优先级、当前 Tab 自动发现、跨 Tab 不静默切换、session 作用域、选择器 Tab 过滤、自身与 Neovim Pane 拒绝、非 OMP 确认缓存 | 23 |
-| `tests/transport_spec.lua` | JSON Pane/Tab 解析、active tab 查询、argv 构造、bracketed paste + Enter、append、失败分支、同 Pane 串行/不同 Pane 并行、NUL/超长、环境检查、超时 | 17 |
+| `tests/transport_spec.lua` | JSON Pane/Tab 解析、active tab 查询、argv 构造、bracketed paste + Enter、append、失败分支、发送后聚焦/跨 Tab 聚焦、同 Pane 串行/不同 Pane 并行、NUL/超长、环境检查、超时 | 22 |
 | `tests/prompt_spec.lua` | 预设 prompt、`vim.ui.input` 回调（不依赖返回值）、取消、空输入、超长消息、可选元数据历史的关闭/上限 | 6 |
 
 测试回退行为：`tests/minimal_init.lua` 通过 `PLENARY_PATH` 或 lazy.nvim 默认目录加载 plenary；找不到时直接失败退出。
@@ -318,6 +322,7 @@ make test
 - **Zellij 旧版本无 JSON 输出时不可用**；当前只实现 `list-panes --json`。
 - **Pane ID 和 Tab ID 是 session 作用域的**；跨 session 需要配置 `zellij.session`。
 - **自动发现默认只看当前激活 Tab**；OMP 在其他 Tab 时使用 `:OmpSelectPane all`，或设置 `pane_scope = "session"`。
+- **焦点切换只移动 Zellij 键盘焦点**，不会移动系统鼠标指针；无 attached client 的后台 session 可能无法聚焦。
 - **OMP 检测是启发式**（命令名 `omp`、标题前缀 `π`）。检测失败不会导致误发：非 OMP Pane 仍需确认；检测失败最多导致无法自动发现，需要手动选择。
 - **通知依赖 `vim.notify`**。默认实现下，超长/多行通知可能在窄 Pane 触发 hit-enter 提示；使用 noice/fidget 等通知插件体验更好。发送本身是异步的，不会阻塞编辑。
 - **发送历史默认关闭且仅保存在内存**。开启 `history.enabled` 后只记录类型、Pane、大小、提交模式和结果，不记录消息正文；Neovim 退出即丢失。

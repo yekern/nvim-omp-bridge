@@ -259,8 +259,66 @@ function M.active_tab(cb)
   end)
 end
 
-function M._run_send(pane_id, text, submit, done)
+function M.focus(pane_id, tab_id, cb)
+  if type(tab_id) == "function" then
+    cb = tab_id
+    tab_id = nil
+  end
+  cb = cb or function() end
+
+  local pid = util.normalize_pane_id(pane_id)
+  if not pid then
+    cb(false, "无效的目标 Pane ID：" .. tostring(pane_id))
+    return
+  end
+  local ok, err = M.check_env()
+  if not ok then
+    cb(false, err)
+    return
+  end
+
+  local function focus_pane()
+    M.exec(M.build_command({ "focus-pane-id", pid }), zcfg().enter_timeout_ms, function(result)
+      if not result.ok then
+        cb(false, result.error or "无法切换 Zellij 焦点")
+        return
+      end
+      cb(true)
+    end)
+  end
+
+  if tab_id == nil then
+    focus_pane()
+    return
+  end
+
+  M.exec(M.build_command({ "go-to-tab-by-id", tostring(tab_id) }), zcfg().enter_timeout_ms, function(result)
+    if not result.ok then
+      cb(false, "切换 Tab 失败：" .. (result.error or "未知错误"))
+      return
+    end
+    focus_pane()
+  end)
+end
+
+function M._run_send(pane_id, text, submit, focus, focus_tab_id, done)
   local z = zcfg()
+
+  local function finish(result)
+    result.focus_requested = focus == true
+    if not focus or not result.paste_ok then
+      done(result)
+      return
+    end
+    M.focus(pane_id, focus_tab_id, function(ok, err)
+      result.focus_ok = ok == true
+      if not ok then
+        result.focus_error = err or "无法切换 Zellij 焦点"
+      end
+      done(result)
+    end)
+  end
+
   M.exec(M.build_command({ "paste", "--pane-id", pane_id, text }), z.timeout_ms, function(pasted)
     if not pasted.ok then
       done({
@@ -269,6 +327,7 @@ function M._run_send(pane_id, text, submit, done)
         paste_ok = false,
         submit_ok = false,
         submit_requested = submit == true,
+        focus_requested = false,
         timed_out = pasted.timed_out == true,
         error = "粘贴失败：" .. (pasted.error or "未知错误"),
       })
@@ -276,7 +335,7 @@ function M._run_send(pane_id, text, submit, done)
     end
 
     if not submit then
-      done({
+      finish({
         ok = true,
         pane_id = pane_id,
         paste_ok = true,
@@ -288,7 +347,7 @@ function M._run_send(pane_id, text, submit, done)
 
     M.exec(M.build_command({ "send-keys", "--pane-id", pane_id, "Enter" }), z.enter_timeout_ms, function(entered)
       if not entered.ok then
-        done({
+        finish({
           ok = false,
           pane_id = pane_id,
           paste_ok = true,
@@ -299,7 +358,7 @@ function M._run_send(pane_id, text, submit, done)
         })
         return
       end
-      done({
+      finish({
         ok = true,
         pane_id = pane_id,
         paste_ok = true,
@@ -382,7 +441,7 @@ function M.send(opts, cb)
 
   queue.items[#queue.items + 1] = {
     run = function(done)
-      M._run_send(pane_id, text, opts.submit == true, done)
+      M._run_send(pane_id, text, opts.submit == true, opts.focus == true, opts.focus_tab_id, done)
     end,
     cb = cb,
   }

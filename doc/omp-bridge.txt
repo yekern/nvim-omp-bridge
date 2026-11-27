@@ -121,6 +121,9 @@ lazy.nvim： >lua
     -- 自动发现/无参数选择器：tab（当前激活 Tab）| session
     pane_scope = "tab",
 
+    -- 发送成功后将 Zellij 键盘焦点切到目标 Pane（跨 Tab 时先切 Tab）
+    focus_after_send = true,
+
     send_mode = "auto_submit",  -- auto_submit | append | preview
 
     context = {
@@ -186,6 +189,10 @@ preview ~
 
 插件不会清空 OMP 输入框，也不会在失败后自动重试。若输入框已有内容，
 auto_submit 或 preview 的 <CR> 会把这些内容一起提交。
+
+发送成功后默认将 Zellij 键盘焦点切到目标 Pane（focus_after_send=true）；
+目标位于其他 Tab 时会先切换 Tab。设为 false 可保持 Neovim 焦点。该操作
+不移动系统鼠标指针；没有 attached client 的 session 可能无法聚焦。
 
 ==============================================================================
 目标 Pane 定位                                              *omp-bridge-pane*
@@ -255,8 +262,8 @@ session 时设置 zellij.session。
 ==============================================================================
 状态、预览、历史与调试                                  *omp-bridge-status*
 
-:OmpStatus       Transport、Session、Target、Mode、CLI 版本、队列长度、
-                 最近发送/错误、检测到的 OMP Pane。
+:OmpStatus       Transport、Session、Scope、Target、Mode、Focus、CLI 版本、
+                 队列长度、最近发送/错误、检测到的 OMP Pane。
 :OmpPreview      无参数时重放上一条已格式化消息；带 kind 时重新生成对应
                  上下文并预览。
 :OmpHistory      仅在 history.enabled = true 时记录；只保存类型、Pane、
@@ -316,7 +323,7 @@ context 字段预设附件（none/file/selection/file_selection），适合脚�
 需要 plenary.nvim；tests/minimal_init.lua 会查找 PLENARY_PATH 或
 ~/.local/share/nvim/lazy/plenary.nvim。当前测试覆盖上下文采集、格式化、
 Pane 定位（含当前 Tab 作用域与跨 Tab 规则）、Zellij 传输与串行队列、
-prompt 流水线；实测 62 项通过。
+发送后焦点切换、prompt 流水线；实测 67 项通过。
 
 产品需求与技术设计见仓库 doc/PRD.md；使用说明和截图见 README.md。
 
