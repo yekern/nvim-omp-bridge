@@ -1,0 +1,107 @@
+*omp-bridge.txt*  Neovim 到 OMP TUI 上下文桥接
+*omp-bridge*
+
+本插件把当前文件、可视选区、当前行、LSP 诊断和自定义指令发送到 Zellij
+中已经运行的 Oh My Pi（OMP）TUI。它不会启动新的 OMP，不修改 OMP 源码，
+也不使用 ACP/RPC，只通过 Zellij CLI 的 bracketed paste 和 send-keys 工
+作。
+
+依赖：
+  Neovim >= 0.10
+  Zellij：支持 `action list-panes --json`（实测 0.46.1；旧版本未验证）
+  运行在 Zellij session 中的 OMP TUI
+
+安装与完整配置见 README.md。
+
+================================================================================
+设置 *omp-bridge-setup*
+
+在 Neovim 配置中调用： >lua
+
+  require("omp-bridge").setup({
+    transport = "zellij",
+    target_pane = { id = nil, title = nil },
+    send_mode = "auto_submit",
+  })
+<
+setup() 可以调用多次；命令在插件加载时即注册，不调用 setup() 也能用默认配置
+运行，但不会安装快捷键。
+
+所有配置项：
+  enabled                          boolean，总开关
+  transport                        "zellij"
+  zellij.bin                       Zellij 可执行文件名
+  zellij.session                   目标 session；nil 时取 $ZELLIJ_SESSION_NAME
+  zellij.timeout_ms                paste/list-panes 超时，默认 5000
+  zellij.enter_timeout_ms          Enter 超时，默认 3000
+  target_pane.id                   Pane ID，例如 "terminal_3"
+  target_pane.title                标题包含匹配（可选）
+  send_mode                        "auto_submit" | "append" | "preview"
+  context.include_file_path        是否包含路径
+  context.include_file_type        是否包含语言
+  context.include_line_numbers     选区/行/上下文是否显示行号
+  context.surrounding_lines        上下文前后行数，默认 10
+  context.max_file_size            文件内容上限，默认 512 KiB
+  context.max_message_size         单条消息上限，默认 768 KiB
+  context.root_markers             相对路径的项目根标记
+  context.confirm_unsaved          未保存缓冲区是否询问
+  keymaps.enabled                  是否安装快捷键
+  keymaps.file / selection / line / context / diagnostics / prompt /
+  keymaps.select_pane / status     设为 false 可禁用对应快捷键
+  notifications.enabled            是否通知
+  notifications.level              最低通知级别
+  omp_detection.commands           OMP 命令名启发式，默认 {"omp"}
+  omp_detection.title_patterns     OMP 标题 Lua 模式，默认 {"^π"}
+  confirm_non_omp_pane             非 OMP Pane 是否需确认
+  history.enabled                  是否记录发送元数据历史，默认 false
+  history.max                      历史条数上限，默认 50
+  debug                            输出调试日志
+
+================================================================================
+命令 *omp-bridge-commands*
+
+:OmpSendFile [mode]             发送当前文件
+:OmpSendSelection [mode]        发送最近一次可视选区
+:OmpSendLine [mode]             发送当前行
+:OmpSendContext [mode]          发送选区及前后上下文
+:OmpSendDiagnostics [mode]      发送当前缓冲区 LSP 诊断
+:OmpPrompt [context] [mode]     输入自定义指令并附带上下文
+:OmpSelectPane [pane_id]        选择/验证目标 Pane
+:OmpStatus                      查看桥接状态
+:OmpPreview [kind]              预览上一条消息，或预览指定 kind
+:OmpHistory                     查看发送元数据历史（需 history.enabled）
+:OmpDebug                       输出环境和 Pane 诊断
+
+mode 可为 auto_submit、append、preview，省略时使用 send_mode。
+:OmpPrompt 的 context 可为 none、file、selection、file_selection。
+
+================================================================================
+默认快捷键 *omp-bridge-keymaps*
+
+  <leader>aa   发送当前文件
+  <leader>as   发送选区（Visual）
+  <leader>al   发送当前行
+  <leader>ac   发送文件与上下文（Normal / Visual）
+  <leader>ad   发送 LSP 诊断
+  <leader>ap   自定义指令
+  <leader>at   选择目标 Pane
+  <leader>ai   查看状态
+
+已被用户占用的快捷键不会被覆盖；把对应配置设为 false 可关闭。
+
+================================================================================
+行为说明 *omp-bridge-behavior*
+
+- 目标 Pane 解析优先级：调用参数中的 pane_id > target_pane.id >
+  target_pane.title > 上次成功解析的 Pane > 唯一识别出的 OMP Pane >
+  交互选择。
+- 只接受 terminal pane。Neovim 自身 Pane 和正在运行 Neovim 的 Pane 会被
+  拒绝；非 OMP Pane 每个 session 首次发送前需要确认。
+- 同一 Pane 的发送串行排队，不同 Pane 可并行。
+- 发送使用异步 job 和 argv 数组，不经过 shell。
+- 成功通知只表示 paste/Enter 已交给 Zellij，不代表 OMP 已处理；不会自动
+  重试，也不会清空 OMP 输入框。
+- 提交 Enter 会提交 OMP 输入框中的全部现有内容（包括插件之外输入的内
+  容）。append 模式不会按 Enter。
+
+vim:tw=78:ts=8:noet:ft=help:norl:
