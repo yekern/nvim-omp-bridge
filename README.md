@@ -7,6 +7,18 @@ GitHub: <https://github.com/yekern/nvim-omp-bridge>
 
 把 Neovim 里的当前文件、选区、当前行、LSP 诊断和自定义指令，直接送进 **已经运行在 Zellij 里的 Oh My Pi（OMP）TUI**。
 
+## 效果
+
+在 Neovim 中预览即将发送的文件与选区上下文：
+
+![Neovim 中预览上下文](assets/screenshot-preview.png)
+
+确认后 OMP TUI 收到上下文并开始处理：
+
+![OMP TUI 收到上下文](assets/screenshot-omp.png)
+
+> 截图为隔离 Zellij session 中真实 Neovim / OMP 终端内容；窗口边框与标题为展示用装饰，示例代码为测试文件。
+
 它不启动新的 OMP、不修改 OMP 源码、不使用 ACP/RPC，也不要求你切到 OMP Pane 手动粘贴。通信只依赖 Zellij 官方 CLI：
 
 ```text
@@ -241,12 +253,12 @@ make test
 # ~/.local/share/nvim/lazy/plenary.nvim
 ```
 
-2026-11-27 实测结果（Neovim 0.12.6）：**51 passed / 0 failed / 0 errors**
+2026-11-27 实测结果（Neovim 0.12.6）：**52 passed / 0 failed / 0 errors**
 
 | 测试文件 | 覆盖点 | 通过 |
 |---|---|---|
 | `tests/context_spec.lua` | 文件/行/选区/上下文窗口/诊断、中文与缩进、空选区、无文件名、格式化边界（围栏、行号、路径开关） | 16 |
-| `tests/pane_spec.lua` | 显式/配置/标题/缓存/自动发现优先级、多个匹配选择、自身与 Neovim Pane 拒绝、非 OMP 确认缓存、选择器过滤排序 | 14 |
+| `tests/pane_spec.lua` | 显式/配置/标题/缓存/自动发现优先级、多个匹配选择、自身与 Neovim Pane 拒绝、跨 session 同编号 Pane、非 OMP 确认缓存、选择器过滤排序 | 15 |
 | `tests/transport_spec.lua` | JSON Pane 解析、argv 构造、bracketed paste + Enter、append、paste 失败不发 Enter、Enter 部分失败、同 Pane 串行/不同 Pane 并行、NUL/超长、环境检查、超时 | 15 |
 | `tests/prompt_spec.lua` | 预设 prompt、`vim.ui.input` 回调（不依赖返回值）、取消、空输入、超长消息、可选元数据历史的关闭/上限 | 6 |
 

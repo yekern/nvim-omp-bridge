@@ -6,13 +6,29 @@ local util = require("omp-bridge.util")
 
 local M = {}
 
--- Test seams. All three take the production defaults when unset.
+-- Test seams. All take the production defaults when unset.
 M.deps = {
   list_panes = nil,
   select = nil,
   confirm = nil,
   self_pane_id = nil,
+  current_session = nil,
 }
+
+local function current_session()
+  if M.deps.current_session then
+    return M.deps.current_session()
+  end
+  return vim.env.ZELLIJ_SESSION_NAME
+end
+
+local function target_session()
+  local z = config.get().zellij or {}
+  if type(z.session) == "string" and z.session ~= "" then
+    return z.session
+  end
+  return current_session()
+end
 
 local function list_panes(cb)
   if M.deps.list_panes then
@@ -46,6 +62,12 @@ local function confirm(message)
 end
 
 local function self_pane_id()
+  local current = current_session()
+  local target = target_session()
+  if current and target and current ~= target then
+    -- Pane IDs are session-scoped; terminal_0 in another session is not us.
+    return nil
+  end
   if M.deps.self_pane_id then
     return util.normalize_pane_id(M.deps.self_pane_id())
   end

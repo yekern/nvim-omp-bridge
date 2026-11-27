@@ -62,6 +62,7 @@ describe("pane", function()
     pane.deps.select = nil
     pane.deps.confirm = nil
     pane.deps.self_pane_id = nil
+    pane.deps.current_session = nil
   end)
 
   it("classifies OMP by title pattern and by command, and nvim panes", function()
@@ -161,6 +162,24 @@ describe("pane", function()
     local target, err = resolve()
     assert.is_nil(target)
     assert.matches("Neovim 自身", err)
+  end)
+
+  it("does not treat a same-numbered pane in another session as self", function()
+    use({ make_pane(99, { title = "π other session" }) })
+    config.setup({
+      zellij = { session = "omp-shot" },
+      target_pane = { id = "terminal_99" },
+    })
+    pane.deps.current_session = function()
+      return "nvim-shot"
+    end
+    pane.deps.self_pane_id = function()
+      return "terminal_99"
+    end
+
+    local target, err = resolve()
+    assert.is_nil(err)
+    assert.equals("terminal_99", target.id)
   end)
 
   it("refuses panes running Neovim", function()
