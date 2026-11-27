@@ -9,15 +9,15 @@ GitHub: <https://github.com/yekern/nvim-omp-bridge>
 
 ## 效果
 
-在 Neovim 中预览即将发送的文件与选区上下文：
+真实 Neovim 配置中按 `<leader>a`，which-key 会列出 OMP Bridge 的快捷键；右侧是同一个 Zellij session 中的 OMP Pane：
 
-![Neovim 中预览上下文](assets/screenshot-preview.png)
+![Neovim 中查看 OMP Bridge 快捷键](assets/screenshot-keymaps.png)
 
-确认后 OMP TUI 收到上下文并开始处理：
+选择代码后预览并发送；右侧 OMP 收到同一份文件与选区上下文：
 
-![OMP TUI 收到上下文](assets/screenshot-omp.png)
+![Neovim 预览并发送到 OMP](assets/screenshot-workflow.png)
 
-> 截图为隔离 Zellij session 中真实 Neovim / OMP 终端内容；窗口边框与标题为展示用装饰，示例代码为测试文件。
+> 示例工作区在隔离 Zellij session 中生成，代码和对话均为演示数据。左右内容来自真实 Neovim / OMP 终端输出，为便于排版合成为并排布局。
 
 它不启动新的 OMP、不修改 OMP 源码、不使用 ACP/RPC，也不要求你切到 OMP Pane 手动粘贴。通信只依赖 Zellij 官方 CLI：
 
