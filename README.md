@@ -330,6 +330,12 @@ lua/omp-bridge/util.lua        路径、大小、Pane ID、围栏等工具
 - 目标 Pane 校验包含自身、Neovim、plugin、退出状态；非 OMP 需要显式确认。
 - 消息长度、文件大小、NUL 字节、空选区、空消息都会在发送前拒绝/询问。
 
+## 文档
+
+- 使用说明：本 README
+- Vim 内帮助：`:help omp-bridge`（[doc/omp-bridge.txt](doc/omp-bridge.txt)）
+- 产品需求与技术设计：[doc/PRD.md](doc/PRD.md)
+
 ## License
 
 MIT，见 [LICENSE](LICENSE)。
