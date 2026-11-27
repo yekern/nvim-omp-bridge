@@ -92,7 +92,7 @@ lazy.nvim：
 | `:OmpSendContext [mode]` | 发送选区 + 前后各 `surrounding_lines` 行 |
 | `:OmpSendDiagnostics [mode]` | 发送当前缓冲区的 `vim.diagnostic` 结果 |
 | `:OmpPrompt [context] [mode]` | 输入自定义指令；context 可为 `none`、`file`、`selection`、`file_selection` |
-| `:OmpSelectPane [pane_id]` | 交互选择，或验证并固定指定 Pane |
+| `:OmpSelectPane [pane_id\|all]` | 默认在当前 Tab 交互选择；`all` 查看整个 session；也可直接指定 Pane ID |
 | `:OmpStatus` | Transport / Session / Target / Mode / Queue / 最近发送与错误 |
 | `:OmpHistory` | 查看可选的发送元数据历史（默认关闭） |
 | `:OmpPreview [kind]` | 重放上一条消息的预览；带 kind 时按指定类型重新生成 |
@@ -121,6 +121,9 @@ require("omp-bridge").setup({
         -- 可选：标题包含匹配（普通子串，大小写不敏感）
         title = nil,
     },
+
+    -- 自动发现和无参数选择器的范围：tab（当前激活 Tab）| session
+    pane_scope = "tab",
 
     send_mode = "auto_submit", -- auto_submit | append | preview
 
@@ -181,23 +184,42 @@ require("omp-bridge").setup({
 
 ## 目标 Pane 定位
 
+默认 `pane_scope = "tab"`：**自动发现和无参数选择器只查看当前激活的 Zellij Tab**，不会把其他 Tab 里的 OMP Pane 混进来。
+
 优先级从高到低：
 
-1. 本次调用的 `pane_id`（API）或 `:OmpSelectPane terminal_N` 的结果；
-2. `target_pane.id`；
-3. `target_pane.title`（标题包含匹配，多个匹配时让用户选择）；
-4. 上一次成功解析的 Pane（如果它仍存在；已消失时直接报错，不会静默切换）；
-5. 自动发现：恰好一个 OMP Pane 时直接使用；多个时让用户选择；
-6. 没有识别出 OMP Pane 时，列出所有可用 terminal Pane 让用户选择。
+1. 本次调用的 `pane_id`（API）或 `:OmpSelectPane terminal_N` 的结果（可跨 Tab）；
+2. `target_pane.id`（显式配置，可跨 Tab）；
+3. `target_pane.title`（显式配置，可跨 Tab；多个匹配时让用户选择）；
+4. 上一次成功解析的 Pane：
+   - 显式选择（Picker / ID / 配置）跨 Tab 保持有效；
+   - 自动发现的缓存只在同一 Tab 有效，切 Tab 后会重新发现；
+5. 当前 Tab 内恰好一个 OMP Pane 时直接使用；多个时让用户选择；
+6. 当前 Tab 没有 OMP、但其他 Tab 有时，直接报错并提示 `:OmpSelectPane all`，**不会跨 Tab 静默绑定**；
+7. 当前 Tab 没有识别出 OMP 时，列出当前 Tab 的可用 terminal Pane 让用户选择。
+
+交互选择：
+
+```vim
+:OmpSelectPane          " 当前激活 Tab
+:OmpSelectPane all      " 整个 session（也可写 session）
+:OmpSelectPane terminal_20  " 直接指定，可跨 Tab
+```
 
 硬性约束：
 
 - 只接受 terminal pane，plugin pane 永不作为目标。
 - 拒绝 Neovim 自身所在的 Pane（`$ZELLIJ_PANE_ID`）和正在运行 Neovim 的 Pane。
 - 非 OMP Pane 每个 session 首次发送前必须确认；选择框会排除自身、Neovim 和已退出的 Pane。
-- 配置了 `target_pane.id` 但 Pane 不存在时直接报错并提示 `:OmpSelectPane`，**不会静默切换**到其他 Pane。
+- 显式选择/配置的 Pane 不存在时直接报错并提示重新选择，**不会静默切换**到其他 Pane。
 
-会话作用域：Pane ID 只在对应 Zellij session 内有效。默认使用 Neovim 所在 session；跨 session 时显式设置 `zellij.session`。
+需要恢复旧的“整个 session 自动发现”行为时设置：
+
+```lua
+pane_scope = "session"
+```
+
+会话作用域：Pane ID 和 Tab ID 都只在对应 Zellij session 内有效。默认使用 Neovim 所在 session；跨 session 时显式设置 `zellij.session`。
 
 ## 发送模式
 
@@ -253,13 +275,13 @@ make test
 # ~/.local/share/nvim/lazy/plenary.nvim
 ```
 
-2026-11-27 实测结果（Neovim 0.12.6）：**52 passed / 0 failed / 0 errors**
+2026-11-27 实测结果（Neovim 0.12.6）：**62 passed / 0 failed / 0 errors**
 
 | 测试文件 | 覆盖点 | 通过 |
 |---|---|---|
 | `tests/context_spec.lua` | 文件/行/选区/上下文窗口/诊断、中文与缩进、空选区、无文件名、格式化边界（围栏、行号、路径开关） | 16 |
-| `tests/pane_spec.lua` | 显式/配置/标题/缓存/自动发现优先级、多个匹配选择、自身与 Neovim Pane 拒绝、跨 session 同编号 Pane、非 OMP 确认缓存、选择器过滤排序 | 15 |
-| `tests/transport_spec.lua` | JSON Pane 解析、argv 构造、bracketed paste + Enter、append、paste 失败不发 Enter、Enter 部分失败、同 Pane 串行/不同 Pane 并行、NUL/超长、环境检查、超时 | 15 |
+| `tests/pane_spec.lua` | 显式/配置/标题/缓存优先级、当前 Tab 自动发现、跨 Tab 不静默切换、session 作用域、选择器 Tab 过滤、自身与 Neovim Pane 拒绝、非 OMP 确认缓存 | 23 |
+| `tests/transport_spec.lua` | JSON Pane/Tab 解析、active tab 查询、argv 构造、bracketed paste + Enter、append、失败分支、同 Pane 串行/不同 Pane 并行、NUL/超长、环境检查、超时 | 17 |
 | `tests/prompt_spec.lua` | 预设 prompt、`vim.ui.input` 回调（不依赖返回值）、取消、空输入、超长消息、可选元数据历史的关闭/上限 | 6 |
 
 测试回退行为：`tests/minimal_init.lua` 通过 `PLENARY_PATH` 或 lazy.nvim 默认目录加载 plenary；找不到时直接失败退出。
@@ -284,6 +306,7 @@ make test
 | 12 | 状态 | `:OmpStatus` | 显示 session、target、mode、`zellij 0.46.1`、队列、最近发送、Connected、OMP panes |
 | 13 | 无诊断 | `:OmpSendDiagnostics` | 提示“当前文件没有 LSP 诊断信息” |
 | 14 | 多消息 | 连续发送文件、选区、上下文、自定义指令 | 同一 Pane 串行，OMP 输入框按追加顺序显示粘贴块；无交叉 |
+| 15 | 当前 Tab 自动发现 | 真实 `dev` session 中模拟 Neovim Pane 19，默认 `pane_scope = "tab"` 解析 | 选中 active Tab #6 的 `terminal_20`，忽略“客服Sass”Tab 的 `terminal_14` |
 
 未在真实环境验证的部分：目标 Pane 被外部删除后的发送失败、Zellij 命令超时、跨 session 发送；这些路径由 `tests/transport_spec.lua` 和 `tests/pane_spec.lua` 覆盖。
 
@@ -293,7 +316,8 @@ make test
 - **提交会带上 OMP 输入框已有内容**。插件禁止自动清空输入框；append 模式可以避免误提交。
 - **消息通过 argv 传递**，受系统 `ARG_MAX` 限制；默认上限 768 KiB（macOS 约 1 MiB 含环境）。更大内容请发文件路径/选区。
 - **Zellij 旧版本无 JSON 输出时不可用**；当前只实现 `list-panes --json`。
-- **Pane ID 是 session 作用域的**；跨 session 需要配置 `zellij.session`。
+- **Pane ID 和 Tab ID 是 session 作用域的**；跨 session 需要配置 `zellij.session`。
+- **自动发现默认只看当前激活 Tab**；OMP 在其他 Tab 时使用 `:OmpSelectPane all`，或设置 `pane_scope = "session"`。
 - **OMP 检测是启发式**（命令名 `omp`、标题前缀 `π`）。检测失败不会导致误发：非 OMP Pane 仍需确认；检测失败最多导致无法自动发现，需要手动选择。
 - **通知依赖 `vim.notify`**。默认实现下，超长/多行通知可能在窄 Pane 触发 hit-enter 提示；使用 noice/fidget 等通知插件体验更好。发送本身是异步的，不会阻塞编辑。
 - **发送历史默认关闭且仅保存在内存**。开启 `history.enabled` 后只记录类型、Pane、大小、提交模式和结果，不记录消息正文；Neovim 退出即丢失。

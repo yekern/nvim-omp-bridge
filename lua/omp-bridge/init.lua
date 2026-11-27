@@ -409,17 +409,19 @@ function M.show_history()
   notify.info(table.concat(lines, "\n"))
 end
 
-function M.select_pane(pane_id)
-  pane.select({ pane_id = pane_id }, function(target, err)
+function M.select_pane(pane_id, opts)
+  opts = opts or {}
+  pane.select({ pane_id = pane_id, all_tabs = opts.all_tabs == true }, function(target, err)
     if not target then
       notify.error("选择目标 Pane 失败\n" .. (err or "未知错误"))
       return
     end
     notify.info(
-      ("已选择目标 Pane：%s [%s]\n%s"):format(
+      ("已选择目标 Pane：%s [%s]\n%s（tab: %s）"):format(
         target.id,
         target.is_omp and "OMP" or "非 OMP",
-        target.title ~= "" and target.title or "（无标题）"
+        target.title ~= "" and target.title or "（无标题）",
+        target.tab ~= "" and target.tab or "-"
       )
     )
   end)
@@ -447,6 +449,7 @@ function M.status()
   local lines = {
     "Transport: " .. cfg.transport,
     "Session: " .. tostring(type(t.session) == "function" and t.session() or "（未设置）"),
+    "Scope: " .. cfg.pane_scope,
     "Target: " .. target_name,
     "Mode: " .. cfg.send_mode,
     "CLI: " .. tostring(type(t.cli_version) == "function" and t.cli_version() or "未知"),
@@ -485,7 +488,7 @@ function M.status()
     local current
     for _, p in ipairs(panes) do
       if p.is_omp then
-        omp[#omp + 1] = p.id
+        omp[#omp + 1] = p.id .. (p.tab ~= "" and ("（" .. p.tab .. "）") or "")
       end
       if state.pane and p.id == state.pane.id then
         current = p
@@ -493,9 +496,10 @@ function M.status()
     end
 
     if current then
-      lines[#lines + 1] = ("Target state: %s%s"):format(
+      lines[#lines + 1] = ("Target state: %s%s（tab: %s）"):format(
         current.id,
-        current.is_omp and " [OMP]" or " [未识别为 OMP]"
+        current.is_omp and " [OMP]" or " [未识别为 OMP]",
+        current.tab ~= "" and current.tab or "-"
       )
     else
       lines[#lines + 1] = "Target state: 尚未解析"

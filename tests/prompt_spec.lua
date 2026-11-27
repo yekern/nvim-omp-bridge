@@ -34,10 +34,12 @@ describe("prompt pipeline", function()
     config.setup({
       zellij = { session = "test", bin = "zellij", timeout_ms = 100, enter_timeout_ms = 50 },
       target_pane = {},
+      pane_scope = "session",
       send_mode = "append",
       notifications = { enabled = true, level = "info" },
     })
     state.pane = nil
+    state.pane_explicit = false
     state.confirmed_panes = {}
     state.last_message = nil
     state.history = {}

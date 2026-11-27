@@ -16,6 +16,11 @@ M.NOTIFICATION_LEVELS = {
   error = true,
 }
 
+M.PANE_SCOPES = {
+  tab = true,
+  session = true,
+}
+
 local function defaults()
   return {
     enabled = true,
@@ -33,6 +38,10 @@ local function defaults()
       id = nil,
       title = nil,
     },
+
+    -- Automatic discovery and the no-argument picker are scoped to the
+    -- active Zellij tab. Explicit IDs/titles still work across tabs.
+    pane_scope = "tab",
 
     send_mode = "auto_submit",
 
@@ -158,6 +167,11 @@ function M.validate(cfg)
       warn("target_pane.title 必须是字符串")
       cfg.target_pane.title = nil
     end
+  end
+
+  if not M.PANE_SCOPES[cfg.pane_scope] then
+    warn("pane_scope 无效：%s（可选 tab / session）", tostring(cfg.pane_scope))
+    cfg.pane_scope = def.pane_scope
   end
 
   if type(cfg.zellij) ~= "table" then

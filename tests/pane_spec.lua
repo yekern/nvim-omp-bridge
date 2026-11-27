@@ -8,7 +8,8 @@ local function make_pane(id, overrides)
     raw_id = id,
     title = "",
     command = "",
-    tab = "tab",
+    tab = "tab one",
+    tab_id = 1,
     focused = false,
     exited = false,
     floating = false,
@@ -43,10 +44,14 @@ describe("pane", function()
   before_each(function()
     config.reset()
     state.pane = nil
+    state.pane_explicit = false
     state.confirmed_panes = {}
     selected = nil
     pane.deps.self_pane_id = function()
       return "terminal_99"
+    end
+    pane.deps.active_tab = function(cb)
+      cb({ id = 1, name = "tab one", position = 0 })
     end
     pane.deps.confirm = function()
       return true
@@ -63,6 +68,7 @@ describe("pane", function()
     pane.deps.confirm = nil
     pane.deps.self_pane_id = nil
     pane.deps.current_session = nil
+    pane.deps.active_tab = nil
   end)
 
   it("classifies OMP by title pattern and by command, and nvim panes", function()
@@ -80,7 +86,10 @@ describe("pane", function()
   end)
 
   it("uses an explicit pane id before configured target and cache", function()
-    use({ make_pane(1, { title = "π one" }), make_pane(2, { title = "π two" }) })
+    use({
+      make_pane(1, { title = "π one" }),
+      make_pane(2, { title = "π two", tab = "tab two", tab_id = 2 }),
+    })
     config.setup({ target_pane = { id = "terminal_1" } })
     state.pane = make_pane(2)
 
@@ -123,6 +132,44 @@ describe("pane", function()
     assert.is_nil(err)
     assert.equals("terminal_1", target.id)
     assert.is_nil(selected)
+  end)
+
+  it("prefers OMP panes in the active tab over other tabs", function()
+    use({
+      make_pane(1, { title = "π active", tab_id = 1 }),
+      make_pane(2, { title = "π other tab", tab = "tab two", tab_id = 2 }),
+    })
+
+    local target, err = resolve()
+    assert.is_nil(err)
+    assert.equals("terminal_1", target.id)
+    assert.is_nil(selected)
+  end)
+
+  it("does not silently pick an OMP pane from another tab", function()
+    use({
+      make_pane(1, { title = "shell", tab_id = 1 }),
+      make_pane(2, { title = "π other tab", tab = "tab two", tab_id = 2 }),
+    })
+
+    local target, err = resolve()
+    assert.is_nil(target)
+    assert.matches("当前 Tab 未发现 OMP Pane", err)
+    assert.matches("terminal_2", err)
+    assert.matches("OmpSelectPane all", err)
+    assert.is_nil(selected)
+  end)
+
+  it("can discover across tabs when pane_scope is session", function()
+    use({
+      make_pane(1, { title = "shell", tab_id = 1 }),
+      make_pane(2, { title = "π other tab", tab = "tab two", tab_id = 2 }),
+    })
+    config.setup({ pane_scope = "session" })
+
+    local target, err = resolve()
+    assert.is_nil(err)
+    assert.equals("terminal_2", target.id)
   end)
 
   it("prompts when several OMP panes are discovered", function()
@@ -232,14 +279,50 @@ describe("pane", function()
     assert.is_nil(selected)
   end)
 
-  it("does not silently switch when the cached pane disappeared", function()
+  it("re-discovers when an auto-selected cached pane disappeared", function()
     use({ make_pane(2, { title = "π live" }) })
     state.pane = make_pane(7, { title = "gone" })
 
     local target, err = resolve()
-    assert.is_nil(target)
-    assert.matches("上次的目标 Pane terminal_7 已不存在", err)
+    assert.is_nil(err)
+    assert.equals("terminal_2", target.id)
     assert.is_nil(selected)
+  end)
+
+  it("errors when an explicitly selected cached pane disappeared", function()
+    use({ make_pane(2, { title = "π live" }) })
+    state.pane = make_pane(7, { title = "gone" })
+    state.pane_explicit = true
+
+    local target, err = resolve()
+    assert.is_nil(target)
+    assert.matches("上次选择的目标 Pane terminal_7 已不存在", err)
+  end)
+
+  it("follows the active tab when an auto-selected cached pane is in another tab", function()
+    use({
+      make_pane(2, { title = "π active", tab_id = 1 }),
+      make_pane(3, { title = "π other", tab = "tab two", tab_id = 2 }),
+    })
+    state.pane = make_pane(3, { title = "π other", tab_id = 2 })
+    state.pane_explicit = false
+
+    local target, err = resolve()
+    assert.is_nil(err)
+    assert.equals("terminal_2", target.id)
+  end)
+
+  it("keeps an explicitly selected pane when switching tabs", function()
+    use({
+      make_pane(2, { title = "π active", tab_id = 1 }),
+      make_pane(3, { title = "π other", tab = "tab two", tab_id = 2 }),
+    })
+    state.pane = make_pane(3, { title = "π other", tab_id = 2 })
+    state.pane_explicit = true
+
+    local target, err = resolve()
+    assert.is_nil(err)
+    assert.equals("terminal_3", target.id)
   end)
 
   it("selects and caches an explicit pane", function()
@@ -252,6 +335,7 @@ describe("pane", function()
     assert.is_nil(err)
     assert.equals("terminal_2", got.id)
     assert.equals("terminal_2", state.pane.id)
+    assert.is_true(state.pane_explicit)
   end)
 
   it("excludes self, nvim and exited panes from the picker and sorts OMP first", function()
@@ -278,5 +362,45 @@ describe("pane", function()
     assert.equals(2, #items)
     assert.equals("terminal_2", items[1].pane.id)
     assert.equals("terminal_1", items[2].pane.id)
+  end)
+
+  it("scopes the picker to the active tab unless all_tabs is set", function()
+    use({
+      make_pane(1, { title = "π active", tab_id = 1 }),
+      make_pane(2, { title = "π other", tab = "tab two", tab_id = 2 }),
+    })
+
+    local first_items
+    pane.deps.select = function(list, cb)
+      first_items = list
+      cb(list[1])
+    end
+    pane.select({}, function() end)
+    assert.equals(1, #first_items)
+    assert.equals("terminal_1", first_items[1].pane.id)
+
+    local all_items
+    pane.deps.select = function(list, cb)
+      all_items = list
+      cb(list[1])
+    end
+    pane.select({ all_tabs = true }, function() end)
+    assert.equals(2, #all_items)
+  end)
+
+  it("reports when the active tab has no selectable pane", function()
+    use({
+      make_pane(1, { title = "nvim", command = "nvim", tab_id = 1 }),
+      make_pane(2, { title = "shell", tab = "tab two", tab_id = 2 }),
+    })
+
+    local got, err
+    pane.select({}, function(result, select_err)
+      got = result
+      err = select_err
+    end)
+    assert.is_nil(got)
+    assert.matches("当前 Tab 没有可选择的 Terminal Pane", err)
+    assert.matches("OmpSelectPane all", err)
   end)
 end)

@@ -3,6 +3,11 @@ return {
   -- Last successfully resolved pane (used as a discovery cache).
   pane = nil,
 
+  -- True when state.pane was chosen explicitly (config, pane id, picker).
+  -- Explicit panes stay valid across tabs; auto-discovered panes follow the
+  -- active tab.
+  pane_explicit = false,
+
   -- Last formatted message, so :OmpPreview can replay it.
   last_message = nil,
 

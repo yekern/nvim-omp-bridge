@@ -13,6 +13,7 @@ M.deps = {
   confirm = nil,
   self_pane_id = nil,
   current_session = nil,
+  active_tab = nil,
 }
 
 local function current_session()
@@ -72,6 +73,26 @@ local function self_pane_id()
     return util.normalize_pane_id(M.deps.self_pane_id())
   end
   return util.normalize_pane_id(vim.env.ZELLIJ_PANE_ID)
+end
+
+local function get_active_tab(cb)
+  if M.deps.active_tab then
+    return M.deps.active_tab(cb)
+  end
+  local t, err = transport.get(config.get().transport)
+  if not t then
+    cb(nil, err)
+    return
+  end
+  if type(t.active_tab) ~= "function" then
+    cb(nil, "transport 不支持 Tab 查询")
+    return
+  end
+  t.active_tab(cb)
+end
+
+local function usable(pane)
+  return not pane.is_self and not pane.is_nvim and not pane.exited
 end
 
 local function pane_command_basename(command)
@@ -209,131 +230,187 @@ function M.resolve(opts, cb)
     end
     M.classify_all(panes)
     local cfg = config.get()
+    local tab_scope = cfg.pane_scope ~= "session"
 
-    local function finish(pane)
-      local ok, err = M.validate(pane)
-      if not ok then
-        cb(nil, err)
-        return
-      end
-      local confirmed, confirm_err = ensure_confirmed(pane)
-      if not confirmed then
-        cb(nil, confirm_err)
-        return
-      end
-      state.pane = pane
-      cb(pane)
-    end
-
-    local function choose(candidates)
-      local items = {}
-      for _, pane in ipairs(candidates) do
-        items[#items + 1] = { pane = pane, label = pane_label(pane) }
-      end
-      if #items == 0 then
-        cb(nil, "没有可用的目标 Pane（已排除 Neovim 自身和 plugin Pane）")
-        return
-      end
-      if #items == 1 then
-        finish(items[1].pane)
-        return
-      end
-      select(items, function(choice)
-        if not choice then
-          cb(nil, "未选择目标 Pane")
+    local function proceed(active_tab_id)
+      local function finish(pane, explicit)
+        local ok, err = M.validate(pane)
+        if not ok then
+          cb(nil, err)
           return
         end
-        finish(choice.pane)
+        local confirmed, confirm_err = ensure_confirmed(pane)
+        if not confirmed then
+          cb(nil, confirm_err)
+          return
+        end
+        state.pane = pane
+        state.pane_explicit = explicit == true
+        cb(pane)
+      end
+
+      local function choose(candidates, explicit, empty_message)
+        local items = {}
+        for _, pane in ipairs(candidates) do
+          items[#items + 1] = { pane = pane, label = pane_label(pane) }
+        end
+        if #items == 0 then
+          cb(nil, empty_message or "没有可用的目标 Pane（已排除 Neovim 自身和 plugin Pane）")
+          return
+        end
+        if #items == 1 then
+          finish(items[1].pane, explicit)
+          return
+        end
+        select(items, function(choice)
+          if not choice then
+            cb(nil, "未选择目标 Pane")
+            return
+          end
+          finish(choice.pane, explicit)
+        end)
+      end
+
+      -- Explicit targets are allowed to cross tabs.
+      local target
+      local resolve_err
+
+      if opts.pane_id then
+        target, resolve_err = find_by_id(panes, opts.pane_id)
+        if not target then
+          cb(nil, resolve_err)
+          return
+        end
+        finish(target, true)
+        return
+      end
+
+      if cfg.target_pane.id then
+        target, resolve_err = find_by_id(panes, cfg.target_pane.id)
+        if not target then
+          cb(nil, resolve_err)
+          return
+        end
+        finish(target, true)
+        return
+      end
+
+      if cfg.target_pane.title and cfg.target_pane.title ~= "" then
+        local needle = cfg.target_pane.title:lower()
+        local matches = {}
+        for _, pane in ipairs(panes) do
+          if (pane.title or ""):lower():find(needle, 1, true) then
+            matches[#matches + 1] = pane
+          end
+        end
+        if #matches == 0 then
+          cb(nil, "未找到标题匹配的 Pane：" .. cfg.target_pane.title .. "\n请使用 :OmpSelectPane 重新选择")
+          return
+        end
+        if #matches == 1 then
+          finish(matches[1], true)
+        else
+          choose(matches, true)
+        end
+        return
+      end
+
+      if state.pane then
+        local cached
+        for _, pane in ipairs(panes) do
+          if pane.id == state.pane.id then
+            cached = pane
+            break
+          end
+        end
+
+        if state.pane_explicit then
+          if cached then
+            finish(cached, true)
+          else
+            cb(
+              nil,
+              ("上次选择的目标 Pane %s 已不存在\n请使用 :OmpSelectPane 重新选择"):format(state.pane.id)
+            )
+          end
+          return
+        end
+
+        if cached and (not tab_scope or active_tab_id == nil or cached.tab_id == active_tab_id) then
+          finish(cached, false)
+          return
+        end
+        util.log("自动目标 %s 已消失或不在当前 Tab，重新发现", state.pane.id)
+      end
+
+      local omp_panes = {}
+      local usable_panes = {}
+      local other_tab_omp = {}
+      for _, pane in ipairs(panes) do
+        if usable(pane) then
+          local in_scope = not tab_scope or active_tab_id == nil or pane.tab_id == active_tab_id
+          if in_scope then
+            usable_panes[#usable_panes + 1] = pane
+            if pane.is_omp then
+              omp_panes[#omp_panes + 1] = pane
+            end
+          elseif pane.is_omp then
+            other_tab_omp[#other_tab_omp + 1] = pane
+          end
+        end
+      end
+
+      if #omp_panes == 1 then
+        finish(omp_panes[1], false)
+        return
+      end
+      if #omp_panes > 1 then
+        choose(omp_panes, false)
+        return
+      end
+
+      if tab_scope and active_tab_id ~= nil and #other_tab_omp > 0 then
+        local labels = {}
+        for i, pane in ipairs(other_tab_omp) do
+          if i > 3 then
+            labels[#labels + 1] = "…"
+            break
+          end
+          labels[#labels + 1] = ("%s（tab: %s）"):format(pane.id, pane.tab ~= "" and pane.tab or "?")
+        end
+        cb(
+          nil,
+          ("当前 Tab 未发现 OMP Pane。\n其他 Tab：%s\n使用 :OmpSelectPane all 查看整个 session，或 :OmpSelectPane <pane_id> 指定。"):format(
+            table.concat(labels, ", ")
+          )
+        )
+        return
+      end
+
+      local empty_message = tab_scope and active_tab_id ~= nil
+          and "当前 Tab 没有可用的目标 Pane（已排除 Neovim 自身和 plugin Pane）"
+        or "没有可用的目标 Pane（已排除 Neovim 自身和 plugin Pane）"
+      choose(usable_panes, false, empty_message)
+    end
+
+    if tab_scope then
+      get_active_tab(function(tab, tab_err)
+        if tab then
+          proceed(tonumber(tab.id))
+        else
+          util.log("无法获取当前激活 Tab，回退到整个 session：%s", tostring(tab_err))
+          proceed(nil)
+        end
       end)
+    else
+      proceed(nil)
     end
-
-    local target
-    local resolve_err
-
-    if opts.pane_id then
-      target, resolve_err = find_by_id(panes, opts.pane_id)
-      if not target then
-        cb(nil, resolve_err)
-        return
-      end
-      finish(target)
-      return
-    end
-
-    if cfg.target_pane.id then
-      target, resolve_err = find_by_id(panes, cfg.target_pane.id)
-      if not target then
-        cb(nil, resolve_err)
-        return
-      end
-      finish(target)
-      return
-    end
-
-    if cfg.target_pane.title and cfg.target_pane.title ~= "" then
-      local needle = cfg.target_pane.title:lower()
-      local matches = {}
-      for _, pane in ipairs(panes) do
-        if (pane.title or ""):lower():find(needle, 1, true) then
-          matches[#matches + 1] = pane
-        end
-      end
-      if #matches == 0 then
-        cb(nil, "未找到标题匹配的 Pane：" .. cfg.target_pane.title .. "\n请使用 :OmpSelectPane 重新选择")
-        return
-      end
-      if #matches == 1 then
-        finish(matches[1])
-      else
-        choose(matches)
-      end
-      return
-    end
-
-    if state.pane then
-      local cached
-      for _, pane in ipairs(panes) do
-        if pane.id == state.pane.id then
-          cached = pane
-          break
-        end
-      end
-      if cached then
-        finish(cached)
-        return
-      end
-      cb(
-        nil,
-        ("上次的目标 Pane %s 已不存在\n请使用 :OmpSelectPane 重新选择"):format(state.pane.id)
-      )
-      return
-    end
-
-    local omp_panes = {}
-    local usable = {}
-    for _, pane in ipairs(panes) do
-      if not pane.is_self and not pane.is_nvim and not pane.exited then
-        usable[#usable + 1] = pane
-        if pane.is_omp then
-          omp_panes[#omp_panes + 1] = pane
-        end
-      end
-    end
-
-    if #omp_panes == 1 then
-      finish(omp_panes[1])
-      return
-    end
-    if #omp_panes > 1 then
-      choose(omp_panes)
-      return
-    end
-    choose(usable)
   end)
 end
 
 -- :OmpSelectPane. With opts.pane_id it validates and caches that pane;
--- otherwise it always shows the interactive picker.
+-- otherwise it shows the interactive picker (active tab by default, whole
+-- session with opts.all_tabs).
 function M.select(opts, cb)
   opts = opts or {}
 
@@ -356,40 +433,65 @@ function M.select(opts, cb)
         return
       end
       state.pane = pane
+      state.pane_explicit = true
       cb(pane)
       return
     end
 
-    local items = {}
-    for _, pane in ipairs(panes) do
-      if not pane.is_self and not pane.is_nvim and not pane.exited then
-        items[#items + 1] = { pane = pane, label = pane_label(pane) }
+    local cfg = config.get()
+    local all_tabs = opts.all_tabs == true or cfg.pane_scope == "session"
+
+    local function show(active_tab_id)
+      local items = {}
+      for _, pane in ipairs(panes) do
+        if usable(pane) and (all_tabs or active_tab_id == nil or pane.tab_id == active_tab_id) then
+          items[#items + 1] = { pane = pane, label = pane_label(pane) }
+        end
       end
+      if #items == 0 then
+        if all_tabs then
+          cb(nil, "没有可选择的 Terminal Pane")
+        else
+          cb(nil, "当前 Tab 没有可选择的 Terminal Pane\n使用 :OmpSelectPane all 查看整个 session")
+        end
+        return
+      end
+
+      table.sort(items, function(a, b)
+        if a.pane.is_omp ~= b.pane.is_omp then
+          return a.pane.is_omp
+        end
+        return a.pane.raw_id < b.pane.raw_id
+      end)
+
+      select(items, function(choice)
+        if not choice then
+          cb(nil, "未选择目标 Pane")
+          return
+        end
+        local ok, verr = M.validate(choice.pane)
+        if not ok then
+          cb(nil, verr)
+          return
+        end
+        state.pane = choice.pane
+        state.pane_explicit = true
+        cb(choice.pane)
+      end)
     end
-    if #items == 0 then
-      cb(nil, "没有可选择的 Terminal Pane")
+
+    if all_tabs then
+      show(nil)
       return
     end
 
-    table.sort(items, function(a, b)
-      if a.pane.is_omp ~= b.pane.is_omp then
-        return a.pane.is_omp
+    get_active_tab(function(tab, tab_err)
+      if tab then
+        show(tonumber(tab.id))
+      else
+        util.log("无法获取当前激活 Tab，选择器回退到整个 session：%s", tostring(tab_err))
+        show(nil)
       end
-      return a.pane.raw_id < b.pane.raw_id
-    end)
-
-    select(items, function(choice)
-      if not choice then
-        cb(nil, "未选择目标 Pane")
-        return
-      end
-      local ok, verr = M.validate(choice.pane)
-      if not ok then
-        cb(nil, verr)
-        return
-      end
-      state.pane = choice.pane
-      cb(choice.pane)
     end)
   end)
 end

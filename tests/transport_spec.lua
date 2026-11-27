@@ -32,9 +32,9 @@ describe("zellij transport", function()
 
   it("parses terminal panes and ignores plugin panes", function()
     local json = vim.json.encode({
-      { id = 3, is_plugin = false, title = "π > work", terminal_command = "omp --no-session", tab_name = "dev", exited = false },
+      { id = 3, is_plugin = false, title = "π > work", terminal_command = "omp --no-session", tab_name = "dev", tab_id = 4, tab_position = 1, exited = false },
       { id = 7, is_plugin = true, title = "zellij:link" },
-      { id = 9, is_plugin = false, title = "shell", terminal_command = nil, tab_name = "dev", exited = true },
+      { id = 9, is_plugin = false, title = "shell", terminal_command = nil, tab_name = "dev", tab_id = 5, tab_position = 2, exited = true },
     })
     local panes, err = zellij.parse_panes(json)
     assert.is_nil(err)
@@ -43,7 +43,10 @@ describe("zellij transport", function()
     assert.equals("π > work", panes[1].title)
     assert.equals("omp --no-session", panes[1].command)
     assert.equals("dev", panes[1].tab)
+    assert.equals(4, panes[1].tab_id)
+    assert.equals(1, panes[1].tab_position)
     assert.equals("terminal_9", panes[2].id)
+    assert.equals(5, panes[2].tab_id)
     assert.is_true(panes[2].exited)
   end)
 
@@ -51,6 +54,48 @@ describe("zellij transport", function()
     local panes, err = zellij.parse_panes("not json")
     assert.is_nil(panes)
     assert.matches("无法解析", err)
+  end)
+
+  it("parses the active tab", function()
+    local json = vim.json.encode({
+      { tab_id = 1, position = 0, name = "one", active = false },
+      { tab_id = 7, position = 1, name = "OMP", active = true },
+    })
+    local tab, err = zellij.parse_active_tab(json)
+    assert.is_nil(err)
+    assert.equals(7, tab.id)
+    assert.equals("OMP", tab.name)
+    assert.equals(1, tab.position)
+
+    local none, none_err = zellij.parse_active_tab(vim.json.encode({ { tab_id = 1, active = false } }))
+    assert.is_nil(none)
+    assert.matches("未找到当前激活", none_err)
+  end)
+
+  it("queries list-tabs for the active tab", function()
+    setup_env("dev")
+    local seen
+    zellij._exec = function(args, _, cb)
+      seen = args
+      cb({
+        ok = true,
+        code = 0,
+        stdout = vim.json.encode({
+          { tab_id = 2, position = 0, name = "first", active = false },
+          { tab_id = 3, position = 1, name = "active", active = true },
+        }),
+      })
+    end
+
+    local tab, err
+    zellij.active_tab(function(result, tab_err)
+      tab = result
+      err = tab_err
+    end)
+    assert.is_nil(err)
+    assert.equals(3, tab.id)
+    assert.equals("active", tab.name)
+    assert.same({ "zellij", "--session", "dev", "action", "list-tabs", "--json" }, seen)
   end)
 
   it("builds argv arrays with an explicit session", function()

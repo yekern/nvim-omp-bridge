@@ -87,7 +87,8 @@ lazy.nvim： >lua
   :OmpSendContext [mode]       发送选区及前后上下文
   :OmpSendDiagnostics [mode]   发送当前缓冲区 LSP 诊断
   :OmpPrompt [context] [mode]  输入自定义指令并附带上下文
-  :OmpSelectPane [pane_id]     选择或验证目标 Pane
+  :OmpSelectPane [pane_id|all]
+                                默认在当前 Tab 选择；all 查看整个 session
   :OmpStatus                   查看桥接状态
   :OmpPreview [kind]           预览上一条消息，或预览指定 kind
   :OmpHistory                  查看发送元数据历史（需 history.enabled）
@@ -116,6 +117,9 @@ lazy.nvim： >lua
       id = nil,                 -- 例如 "terminal_3"
       title = nil,              -- 标题包含匹配（可选）
     },
+
+    -- 自动发现/无参数选择器：tab（当前激活 Tab）| session
+    pane_scope = "tab",
 
     send_mode = "auto_submit",  -- auto_submit | append | preview
 
@@ -186,23 +190,33 @@ auto_submit 或 preview 的 <CR> 会把这些内容一起提交。
 ==============================================================================
 目标 Pane 定位                                              *omp-bridge-pane*
 
-解析优先级：
-  1. 调用参数或 :OmpSelectPane 指定的 pane_id
-  2. target_pane.id
-  3. target_pane.title（包含匹配；多个匹配时选择）
-  4. 上一次成功解析且仍存在的 Pane
-  5. 自动发现：唯一 OMP Pane 直接使用；多个时选择
-  6. 未识别出 OMP 时，从所有可用 terminal Pane 中选择
+解析优先级（默认 pane_scope="tab"）：
+  1. 调用参数或 :OmpSelectPane 指定的 pane_id（可跨 Tab）
+  2. target_pane.id（显式配置，可跨 Tab）
+  3. target_pane.title（显式配置，可跨 Tab；多个匹配时选择）
+  4. 上一次成功解析的 Pane
+     - 显式选择跨 Tab 保持有效
+     - 自动发现的缓存只在同一 Tab 有效，切 Tab 后重新发现
+  5. 当前 Tab 内唯一 OMP Pane 直接使用；多个时选择
+  6. 当前 Tab 没有 OMP、其他 Tab 有时，报错并提示 :OmpSelectPane all
+  7. 当前 Tab 未识别出 OMP 时，从当前 Tab 的可用 terminal Pane 中选择
+
+交互选择：
+  :OmpSelectPane            当前激活 Tab
+  :OmpSelectPane all        整个 session（也可写 session）
+  :OmpSelectPane terminal_N 直接指定，可跨 Tab
+
+pane_scope="session" 可恢复整个 session 的自动发现。
 
 安全约束：
   - 只接受 terminal Pane；plugin Pane 永不作为目标。
   - 拒绝 Neovim 自身所在的 Pane 和正在运行 Neovim 的 Pane。
   - 非 OMP Pane 每个 session 首次发送前需要确认一次。
-  - 配置的 Pane 不存在，或缓存的 Pane 消失时直接报错并提示重新选择；
+  - 显式选择/配置的 Pane 不存在时直接报错并提示重新选择；
     不会静默切换到别的 Pane。
 
-Pane ID 是 session 作用域的。默认使用 Neovim 所在 session；跨 session 时
-设置 zellij.session。
+Pane ID 和 Tab ID 是 session 作用域的。默认使用 Neovim 所在 session；跨
+session 时设置 zellij.session。
 
 ==============================================================================
 上下文与消息格式                                        *omp-bridge-context*
@@ -281,7 +295,9 @@ context 字段预设附件（none/file/selection/file_selection），适合脚�
 - auto_submit/preview 的 Enter 会提交 OMP 输入框中的全部现有内容。
 - 消息通过 argv 传递，受系统 ARG_MAX 限制；默认上限 768 KiB。
 - 需要支持 list-panes --json 的 Zellij；没有旧版表格解析回退。
-- Pane ID 是 session 作用域的；跨 session 需要 zellij.session。
+- Pane ID 和 Tab ID 是 session 作用域的；跨 session 需要 zellij.session。
+- 默认自动发现只看当前激活 Tab；跨 Tab 自动绑定需要显式选择或设置
+  pane_scope="session"。
 - OMP 检测是启发式（命令名 omp、标题前缀 π）；检测失败时需要手动选择，
   非 OMP Pane 仍会要求确认。
 - 默认 vim.notify 在窄 Pane 下可能对长消息显示 hit-enter 提示；建议使用
@@ -299,7 +315,8 @@ context 字段预设附件（none/file/selection/file_selection），适合脚�
 <
 需要 plenary.nvim；tests/minimal_init.lua 会查找 PLENARY_PATH 或
 ~/.local/share/nvim/lazy/plenary.nvim。当前测试覆盖上下文采集、格式化、
-Pane 定位、Zellij 传输与串行队列、prompt 流水线；实测 52 项通过。
+Pane 定位（含当前 Tab 作用域与跨 Tab 规则）、Zellij 传输与串行队列、
+prompt 流水线；实测 62 项通过。
 
 产品需求与技术设计见仓库 doc/PRD.md；使用说明和截图见 README.md。
 

@@ -85,6 +85,8 @@ function M.parse_panes(stdout)
         title = type(pane.title) == "string" and pane.title or "",
         command = type(pane.terminal_command) == "string" and pane.terminal_command or "",
         tab = type(pane.tab_name) == "string" and pane.tab_name or "",
+        tab_id = type(pane.tab_id) == "number" and pane.tab_id or nil,
+        tab_position = type(pane.tab_position) == "number" and pane.tab_position or nil,
         focused = pane.is_focused == true,
         exited = pane.exited == true,
         floating = pane.is_floating == true,
@@ -97,6 +99,29 @@ function M.parse_panes(stdout)
     return a.raw_id < b.raw_id
   end)
   return panes
+end
+
+function M.parse_active_tab(stdout)
+  if type(stdout) ~= "string" or vim.trim(stdout) == "" then
+    return nil, "Zellij 未返回 Tab 列表"
+  end
+
+  local ok, data = pcall(vim.json.decode, stdout)
+  if not ok or type(data) ~= "table" then
+    return nil, "无法解析 Zellij Tab 列表"
+  end
+
+  for _, tab in ipairs(data) do
+    if type(tab) == "table" and tab.active == true then
+      return {
+        id = tonumber(tab.tab_id) or tonumber(tab.position),
+        name = type(tab.name) == "string" and tab.name or "",
+        position = tonumber(tab.position),
+      }
+    end
+  end
+
+  return nil, "未找到当前激活的 Zellij Tab"
 end
 
 local function default_exec(args, timeout_ms, cb)
@@ -210,6 +235,27 @@ function M.list_panes(cb)
       return
     end
     cb(panes)
+  end)
+end
+
+function M.active_tab(cb)
+  local ok, err = M.check_env()
+  if not ok then
+    cb(nil, err)
+    return
+  end
+
+  M.exec(M.build_command({ "list-tabs", "--json" }), zcfg().timeout_ms, function(result)
+    if not result.ok then
+      cb(nil, result.error or "无法获取 Zellij Tab 列表")
+      return
+    end
+    local tab, parse_err = M.parse_active_tab(result.stdout)
+    if not tab then
+      cb(nil, parse_err)
+      return
+    end
+    cb(tab)
   end)
 end
 

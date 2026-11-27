@@ -115,14 +115,25 @@ function M.define()
   vim.api.nvim_create_user_command("OmpSelectPane", function(cmd)
     local args = tokens(cmd.args)
     if #args > 1 then
-      notify.error("用法：:OmpSelectPane [terminal_N]")
+      notify.error("用法：:OmpSelectPane [terminal_N|all]")
       return
     end
-    api().select_pane(args[1])
+    local arg = args[1]
+    if arg == "all" or arg == "session" then
+      api().select_pane(nil, { all_tabs = true })
+    else
+      api().select_pane(arg)
+    end
   end, {
-    nargs = "*",
-    desc = "OMP: 选择目标 Pane（无参数时交互选择）",
+    nargs = "?",
+    desc = "OMP: 选择目标 Pane（默认当前 Tab；all 查看整个 session）",
     force = true,
+    complete = function(arglead)
+      if vim.startswith("all", arglead) then
+        return { "all" }
+      end
+      return {}
+    end,
   })
 
   vim.api.nvim_create_user_command("OmpStatus", function()
